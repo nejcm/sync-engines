@@ -8,7 +8,14 @@
  * @module
  */
 
-import type * as todos from "../todos.js";
+import type * as comments from "../comments.js";
+import type * as crons from "../crons.js";
+import type * as data from "../data.js";
+import type * as files from "../files.js";
+import type * as tasks from "../tasks.js";
+import type * as users from "../users.js";
+import type * as util from "../util.js";
+import type * as validators from "../validators.js";
 
 import type {
   ApiFromModules,
@@ -17,7 +24,14 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
-  todos: typeof todos;
+  comments: typeof comments;
+  crons: typeof crons;
+  data: typeof data;
+  files: typeof files;
+  tasks: typeof tasks;
+  users: typeof users;
+  util: typeof util;
+  validators: typeof validators;
 }>;
 
 /**

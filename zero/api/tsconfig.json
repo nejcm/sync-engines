@@ -1,0 +1,11 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": "../../packages",
+    "paths": {
+      "@rocicorp/zero/pg": ["./zero/src/pg.ts"]
+    },
+    "declaration": true
+  },
+  "include": [".", "../shared/*", "../server/*"]
+}

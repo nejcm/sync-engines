@@ -1,366 +1,188 @@
-Welcome to your new TanStack app! 
+# Linearlite
 
-# Getting Started
+This is a comprehensive example of a local-first [Linear](https://linear.app) clone built with [Electric](https://electric-sql.com) and [PGlite](https://pglite.dev).
 
-To run this application:
+Linear is a collaborative project management app for teams, built on a [sync engine architecture](https://linear.app/blog/scaling-the-linear-sync-engine). Linearlite is an example app that shows how you can build a Linear-quality application using Electric and PGlite. It's built on top of the excellent clone of the Linear UI built by [Tuan Nguyen](https://github.com/tuan3w).
 
-```bash
+It uses syncs data using Electric into a local PGlite database and uses a [write through the database](https://electric-sql.com/docs/guides/writes#through-the-db) pattern, where local mutations are saved to the local database and then synced to the server. See the [Write Path](#write-path) section below for more details.
+
+## Data set
+
+Linearlite is configured to load a large dataset of 100,000 issues, with comments, totally ~150MB into the local database. It demonstrates both fast initial sync and instant local reactivity, using fast, windowed live queries in PGlite. As such, it is intended to show how you can build large-scale, real-world apps on Electric and PGlite.
+
+## Features
+
+The following features are implemented:
+
+- full bi-directional sync of data to and from the server
+- an indicator on each issue to show if it's been synced to the server
+- filtering and sorting of issues and comments
+- a kanban board for issues with drag and drop reordering (with conflict free ordering handled using fractional indexes)
+- full text search of issues and comments using Postgres's `tsvector` and `tsquery` features
+
+## Setup
+
+This example is part of the [ElectricSQL monorepo](../..) and is designed to be built and run as part of the [pnpm workspace](https://pnpm.io/workspaces) defined in [`../../pnpm-workspace.yaml`](../../pnpm-workspace.yaml).
+
+Navigate to the root directory of the monorepo, e.g.:
+
+```shell
+cd ../../
+```
+
+Install and build all of the workspace packages and examples:
+
+```shell
 pnpm install
-pnpm start
+pnpm run -r build
 ```
 
-# Building For Production
+Navigate back to this directory:
 
-To build this application for production:
-
-```bash
-pnpm build
+```shell
+cd examples/linearlite
 ```
 
-## Testing
+Start the example backend services using [Docker Compose](https://docs.docker.com/compose/):
 
-This project uses [Vitest](https://vitest.dev/) for testing. You can run the tests with:
-
-```bash
-pnpm test
+```shell
+pnpm backend:up
 ```
 
-## Styling
+> Note that this always stops and deletes the volumes mounted by any other example backend containers that are running or that have been run previously. This ensures that the example always starts with a clean database and clean disk.
 
-This project uses [Tailwind CSS](https://tailwindcss.com/) for styling.
+Start the write path server:
 
-
-## Linting & Formatting
-
-
-This project uses [eslint](https://eslint.org/) and [prettier](https://prettier.io/) for linting and formatting. Eslint is configured using [tanstack/eslint-config](https://tanstack.com/config/latest/docs/eslint). The following scripts are available:
-
-```bash
-pnpm lint
-pnpm format
-pnpm check
+```shell
+pnpm run write-server
 ```
 
+Now start the dev server:
 
-## Shadcn
-
-Add components using the latest version of [Shadcn](https://ui.shadcn.com/).
-
-```bash
-pnpx shadcn@latest add button
+```shell
+pnpm dev
 ```
 
+When you're done, stop the backend services using:
 
-## T3Env
-
-- You can use T3Env to add type safety to your environment variables.
-- Add Environment variables to the `src/env.mjs` file.
-- Use the environment variables in your code.
-
-### Usage
-
-```ts
-import { env } from "@/env";
-
-console.log(env.VITE_APP_TITLE);
+```shell
+pnpm backend:down
 ```
 
+## How it works
 
+Linearlite demonstrates a local-first architecture using ElectricSQL and PGlite. Here's how the different pieces fit together:
 
+### Backend Components
 
+1. **Postgres Database**: The source of truth, containing the complete dataset.
 
-# TanStack Chat Application
+2. **Electric Sync Service**: Runs in front of Postgres, managing data synchronization from it to the clients. Produces replication streams for a subset of the database - these are called "shapes".
 
-Am example chat application built with TanStack Start, TanStack Store, and Claude AI.
+3. **Write Server**: A simple HTTP server that handles write operations, applying them to the Postgres database.
 
-## .env Updates
+### Frontend Components
 
-```env
-ANTHROPIC_API_KEY=your_anthropic_api_key
-```
+1. **PGlite**: An in-browser database that stores a local copy of the data, enabling offline functionality and fast queries.
 
-## ✨ Features
+2. **PGlite + Electric Sync Plugin**: Connects PGlite to the Electric sync service and loads the data into the local database.
 
-### AI Capabilities
-- 🤖 Powered by Claude 3.5 Sonnet 
-- 📝 Rich markdown formatting with syntax highlighting
-- 🎯 Customizable system prompts for tailored AI behavior
-- 🔄 Real-time message updates and streaming responses (coming soon)
+3. **React Frontend**: A Linear-inspired UI that interacts directly with the local database.
 
-### User Experience
-- 🎨 Modern UI with Tailwind CSS and Lucide icons
-- 🔍 Conversation management and history
-- 🔐 Secure API key management
-- 📋 Markdown rendering with code highlighting
+## Write Path
 
-### Technical Features
-- 📦 Centralized state management with TanStack Store
-- 🔌 Extensible architecture for multiple AI providers
-- 🛠️ TypeScript for type safety
+This example uses a "write through the database" pattern, where local mutations are saved to the local PGlite database and then synced to the server. There are a number of ways to implement this, broadly split into two patterns:
 
-## Architecture
+1. **Merge on write:** There is a single table in the local database that contains all of the data. Local mutations are applied to this table and then synced to the server. As syncs are applied from the server, any pending changes are merged with the new data.
 
-### Tech Stack
-- **Frontend Framework**: TanStack Start
-- **Routing**: TanStack Router
-- **State Management**: TanStack Store
-- **Styling**: Tailwind CSS
-- **AI Integration**: Anthropic's Claude API
+2. **Merge on read:** There are two tables in the local database for each table of data: One is a pure replica of the server data and never has local mutations; and the other is a "delta" table that contains the local mutations. When the data is read, the two tables are joined on the id, and the result is the complete data set. This pattern can be extended by using a view to merge the data from the two tables, with `instead of` triggers to apply the local mutations to the "delta" table.
 
+This example uses the first pattern, which has a more performant read path and is ideal for large datasets. Below is a brief explanation of how it works:
 
-## Routing
-This project uses [TanStack Router](https://tanstack.com/router). The initial setup is a file based router. Which means that the routes are managed as files in `src/routes`.
+The local database schema has a number of additional columns on each table that are used to maintain state for the write path and to resolve conflicts:
 
-### Adding A Route
+- `deleted`: A boolean flag to indicate if the row has been deleted.
+- `new`: A boolean flag to indicate if the row has been inserted.
+- `modified_columns`: An array of columns that have been modified.
+- `sent_to_server`: A boolean flag to indicate if the row has been sent to the server.
+- `synced`: A boolean flag to indicate if the row has been synced to the server ans is a pure replica of the server data.
+- `backup`: A JSONB column to store the backup of the row data for modified columns. A row can be reverted to the backup (server) state using the `revert_local_changes(table_name, row_id)` function.
 
-To add a new route to your application just add another a new file in the `./src/routes` directory.
+Subsequently, there is a series of triggers on the local database that maintain the state of the write path. These are defined in the `db/migrations-client/01-create_tables.sql` file. The PGlite sync plugin sets the configuration variables `electric.syncing` to `true` when a sync is in progress and `false` otherwise. These triggers use that value to determine the action that should be performed:
 
-TanStack will automatically generate the content of the route file for you.
+### During Sync `electric.syncing = true`
 
-Now that you have two routes you can use a `Link` component to navigate between them.
+#### Insert
 
-### Adding Links
+- Checks if the row already exists in the database; if it does, it's handled as an update instead, [see below](#update).
+- Sets `modified_columns` to an empty array
+- Sets `new` flag to false
+- Sets `sent_to_server` flag to false
+- `synced` flag is set to true to indicate that the row is a pure replica of the server data.
 
-To use SPA (Single Page Application) navigation you will need to import the `Link` component from `@tanstack/react-router`.
+#### Update
 
-```tsx
-import { Link } from "@tanstack/react-router";
-```
+- For synced rows or rows where server changes are newer (`sent_to_server = true` and `NEW.modified >= OLD.modified`):
+  - Applies all updates
+  - Resets `modified_columns` to empty array
+  - Clears the `backup` column
+  - Sets `new` and `sent_to_server` flags to false
+- For rows with local changes:
+  - Only updates columns that aren't in `modified_columns`
+  - Saves the old values of updated columns to the `backup` JSONB column
+  - Sets `new` flag to false
 
-Then anywhere in your JSX you can use it like so:
+#### Delete
 
-```tsx
-<Link to="/about">About</Link>
-```
+- Performs actual deletion of the row from the database
+- No soft delete is used during sync operations
 
-This will create a link that will navigate to the `/about` route.
+### During Local Writes `electric.syncing = false`
 
-More information on the `Link` component can be found in the [Link documentation](https://tanstack.com/router/v1/docs/framework/react/api/router/linkComponent).
+#### Insert
 
-### Using A Layout
+- Adds all non-local-state columns to `modified_columns` array to indicate that they have been modified
+- Sets `new` flag to true, indicating that the row is new
+- Sets `sent_to_server` flag to false, indicating that the row has not been sent to the server
 
-In the File Based Routing setup the layout is located in `src/routes/__root.tsx`. Anything you add to the root route will appear in all the routes. The route content will appear in the JSX where you use the `<Outlet />` component.
+#### Update
 
-Here is an example layout that includes a header:
+- For each changed column that isn't already in `modified_columns`:
+  - Adds the column name to `modified_columns`
+  - Saves the original value to the `backup` JSONB column
+- Sets `sent_to_server` to false, scheduling the row for sync
+- Doesn't modify tracking columns that are already in `modified_columns`
 
-```tsx
-import { Outlet, createRootRoute } from '@tanstack/react-router'
-import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
+#### Delete
 
-import { Link } from "@tanstack/react-router";
+- For new rows (`new = true`):
+  - Performs actual deletion since the row hasn't been synced
+- For existing rows:
+  - Sets `deleted` flag to true instead of actually deleting
+  - Row remains in database for sync purposes
 
-export const Route = createRootRoute({
-  component: () => (
-    <>
-      <header>
-        <nav>
-          <Link to="/">Home</Link>
-          <Link to="/about">About</Link>
-        </nav>
-      </header>
-      <Outlet />
-      <TanStackRouterDevtools />
-    </>
-  ),
-})
-```
+### Performing the sync
 
-The `<TanStackRouterDevtools />` component is not required so you can remove it if you don't want it in your layout.
-
-More information on layouts can be found in the [Layouts documentation](https://tanstack.com/router/latest/docs/framework/react/guide/routing-concepts#layouts).
+The client side of the write-path sync process is handled by `startWritePath` in `/src/sync.ts`, this is called when the app first loads. This function sets up a live query to monitor changes in the local database that need to be synced to the server. Here's how it works:
 
+1. Uses a live query to continuously watch for any unsynced rows in both the `issue` and `comment` tables (where `synced = false`).
+2. Collects all unsynced changes that haven't been sent to the server yet
+3. Sends these changes to the write server via a POST request
+4. On successful server response, marks the changes as `sent_to_server = true`
+5. The Electric sync process will eventually sync the server changes back, at which point the rows will be marked as `synced = true` by the triggers on the tables when the rows arrive.
 
-## Data Fetching
-
-There are multiple ways to fetch data in your application. You can use TanStack Query to fetch data from a server. But you can also use the `loader` functionality built into TanStack Router to load the data for a route before it's rendered.
-
-For example:
-
-```tsx
-const peopleRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/people",
-  loader: async () => {
-    const response = await fetch("https://swapi.dev/api/people");
-    return response.json() as Promise<{
-      results: {
-        name: string;
-      }[];
-    }>;
-  },
-  component: () => {
-    const data = peopleRoute.useLoaderData();
-    return (
-      <ul>
-        {data.results.map((person) => (
-          <li key={person.name}>{person.name}</li>
-        ))}
-      </ul>
-    );
-  },
-});
-```
+### Write Server
 
-Loaders simplify your data fetching logic dramatically. Check out more information in the [Loader documentation](https://tanstack.com/router/latest/docs/framework/react/guide/data-loading#loader-parameters).
+The write server is a simple HTTP server that handles write operations, applying them to the Postgres database - it's implemented in the `write-server.ts` file using Hono. There is also a version in `./superbase/functions/write-server` that uses the Supabase edge functions.
 
-### React-Query
+This version of the write server is fairly simple, applying the operations to the database and then returning a 200 OK response. However, it could be extended to handle auth and permissions, rejecting operations that don't have the correct authorisation.
 
-React-Query is an excellent addition or alternative to route loading and integrating it into you application is a breeze.
+### Other considerations
 
-First add your dependencies:
+In order to provide the best user experience, the app does the following:
 
-```bash
-pnpm add @tanstack/react-query @tanstack/react-query-devtools
-```
-
-Next we'll need to create a query client and provider. We recommend putting those in `main.tsx`.
-
-```tsx
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+- The triggers in the initial database migrations are disabled until after the initial sync is complete; this prevents the triggers from firing, and increasing the performance overhead, until the sync is complete.
 
-// ...
+- We also delay index creation until after the initial sync is complete, preventing the indexes from being created while the sync is in progress as this would slow the process.
 
-const queryClient = new QueryClient();
-
-// ...
-
-if (!rootElement.innerHTML) {
-  const root = ReactDOM.createRoot(rootElement);
-
-  root.render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
-  );
-}
-```
-
-You can also add TanStack Query Devtools to the root route (optional).
-
-```tsx
-import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
-
-const rootRoute = createRootRoute({
-  component: () => (
-    <>
-      <Outlet />
-      <ReactQueryDevtools buttonPosition="top-right" />
-      <TanStackRouterDevtools />
-    </>
-  ),
-});
-```
-
-Now you can use `useQuery` to fetch your data.
-
-```tsx
-import { useQuery } from "@tanstack/react-query";
-
-import "./App.css";
-
-function App() {
-  const { data } = useQuery({
-    queryKey: ["people"],
-    queryFn: () =>
-      fetch("https://swapi.dev/api/people")
-        .then((res) => res.json())
-        .then((data) => data.results as { name: string }[]),
-    initialData: [],
-  });
-
-  return (
-    <div>
-      <ul>
-        {data.map((person) => (
-          <li key={person.name}>{person.name}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-export default App;
-```
-
-You can find out everything you need to know on how to use React-Query in the [React-Query documentation](https://tanstack.com/query/latest/docs/framework/react/overview).
-
-## State Management
-
-Another common requirement for React applications is state management. There are many options for state management in React. TanStack Store provides a great starting point for your project.
-
-First you need to add TanStack Store as a dependency:
-
-```bash
-pnpm add @tanstack/store
-```
-
-Now let's create a simple counter in the `src/App.tsx` file as a demonstration.
-
-```tsx
-import { useStore } from "@tanstack/react-store";
-import { Store } from "@tanstack/store";
-import "./App.css";
-
-const countStore = new Store(0);
-
-function App() {
-  const count = useStore(countStore);
-  return (
-    <div>
-      <button onClick={() => countStore.setState((n) => n + 1)}>
-        Increment - {count}
-      </button>
-    </div>
-  );
-}
-
-export default App;
-```
-
-One of the many nice features of TanStack Store is the ability to derive state from other state. That derived state will update when the base state updates.
-
-Let's check this out by doubling the count using derived state.
-
-```tsx
-import { useStore } from "@tanstack/react-store";
-import { Store, Derived } from "@tanstack/store";
-import "./App.css";
-
-const countStore = new Store(0);
-
-const doubledStore = new Derived({
-  fn: () => countStore.state * 2,
-  deps: [countStore],
-});
-doubledStore.mount();
-
-function App() {
-  const count = useStore(countStore);
-  const doubledCount = useStore(doubledStore);
-
-  return (
-    <div>
-      <button onClick={() => countStore.setState((n) => n + 1)}>
-        Increment - {count}
-      </button>
-      <div>Doubled - {doubledCount}</div>
-    </div>
-  );
-}
-
-export default App;
-```
-
-We use the `Derived` class to create a new store that is derived from another store. The `Derived` class has a `mount` method that will start the derived store updating.
-
-Once we've created the derived store we can use it in the `App` component just like we would any other store using the `useStore` hook.
-
-You can find out everything you need to know on how to use TanStack Store in the [TanStack Store documentation](https://tanstack.com/store/latest).
-
-# Demo files
-
-Files prefixed with `demo` can be safely deleted. They are there to provide a starting point for you to play around with the features you've installed.
-
-# Learn More
-
-You can learn more about all of the offerings from TanStack in the [TanStack documentation](https://tanstack.com).
+- Creation of the full text search index is delayed until the user first opens the search feature - this ensures that the time to reach a functioning app from the initial sync is as fast as possible.

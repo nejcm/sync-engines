@@ -1,29 +1,15 @@
 {
-  "include": ["**/*.ts", "**/*.tsx", "eslint.config.js", "prettier.config.js", "vite.config.js"],
-  
+  "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
     "jsx": "react-jsx",
-    "module": "ESNext",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["vite/client"],
-
-    /* Bundler mode */
-    "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true,
-    "verbatimModuleSyntax": false,
-    "noEmit": true,
-
-    /* Linting */
-    "skipLibCheck": true,
-    "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true,
-    "noUncheckedSideEffectImports": true,
-    "baseUrl": ".",
+    "baseUrl": "../../packages",
     "paths": {
-      "@/*": ["./src/*"],
-    }
-  }
+      "@rocicorp/zero": ["./zero/src/zero.ts"],
+      "@rocicorp/zero/react": ["./zero/src/react.ts"],
+      "@rocicorp/zero/server": ["./zero/src/server.ts"]
+    },
+    "declaration": true
+  },
+  "include": ["src", "shared/*"]
 }

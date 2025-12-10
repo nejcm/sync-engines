@@ -1,27 +1,39 @@
-import { defineConfig } from 'vite'
-import { devtools } from '@tanstack/devtools-vite'
-import { tanstackStart } from '@tanstack/react-start/plugin/vite'
-import viteReact from '@vitejs/plugin-react'
-import viteTsConfigPaths from 'vite-tsconfig-paths'
-import tailwindcss from '@tailwindcss/vite'
-import netlify from '@netlify/vite-plugin-tanstack-start'
+import react from '@vitejs/plugin-react';
+import {defineConfig, type ViteDevServer} from 'vite';
+import svgr from 'vite-plugin-svgr';
+import tsconfigPaths from 'vite-tsconfig-paths';
+import {makeDefine} from '../../packages/shared/src/build.ts';
+import {fastify} from './api/index.ts';
 
-const config = defineConfig({
+async function configureServer(server: ViteDevServer) {
+  await fastify.ready();
+  server.middlewares.use((req, res, next) => {
+    if (!req.url?.startsWith('/api')) {
+      return next();
+    }
+    fastify.server.emit('request', req, res);
+  });
+}
+
+export default defineConfig({
   plugins: [
-    devtools(),
-    netlify(),
-    // this is the plugin that enables path aliases
-    viteTsConfigPaths({
-      projects: ['./tsconfig.json'],
-    }),
-    tailwindcss(),
-    tanstackStart(),
-    viteReact({
-      babel: {
-        plugins: ['babel-plugin-react-compiler'],
-      },
-    }),
+    tsconfigPaths(),
+    svgr(),
+    react(),
+    {
+      name: 'api-server',
+      configureServer,
+    },
   ],
-})
-
-export default config
+  define: makeDefine(),
+  build: {
+    target: 'esnext',
+    rollupOptions: {
+      input: {
+        main: '/index.html',
+        debug: '/debug.html',
+        roci: '/roci.html',
+      },
+    },
+  },
+});
